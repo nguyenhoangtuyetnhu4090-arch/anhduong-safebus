@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -5,8 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ánh Dương SafeBus</title>
 
-<link rel="stylesheet"
-href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -16,26 +16,53 @@ href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
 
 <style>
-body{font-family:Arial;margin:15px;background:#f5f8ff;text-align:center}
-input,button{padding:12px;margin:6px}
-#map{height:480px;width:100%;border-radius:12px}
+body {
+  font-family: Arial;
+  margin: 15px;
+  background: #f5f8ff;
+  text-align: center;
+}
+input, button {
+  padding: 12px;
+  margin: 6px;
+}
+#map {
+  height: 480px;
+  width: 100%;
+  border-radius: 12px;
+}
+.bus-label {
+  background: white;
+  border: 2px solid #1685e8;
+  border-radius: 10px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.bus-icon {
+  text-align: center;
+  font-size: 30px;
+}
 </style>
 </head>
 
 <body>
 <h2>☀️ Ánh Dương SafeBus</h2>
+
 <div id="login">
-<input id="email" placeholder="Email phụ huynh"><br>
-<input id="password" type="password" placeholder="Mật khẩu"><br>
-<button onclick="login()">Đăng nhập</button>
-<p id="status"></p>
+  <input id="email" type="email" placeholder="Email phụ huynh"><br>
+  <input id="password" type="password" placeholder="Mật khẩu"><br>
+  <button onclick="login()">Đăng nhập</button>
+  <p id="status"></p>
 </div>
 
 <div id="content" hidden>
-<h3>🚌 Vị trí xe buýt</h3>
-<p id="update">Đang chờ GPS...</p>
-<div id="map"></div>
-<button onclick="logout()">Đăng xuất</button>
+  <h3>🚌 Vị trí hai xe buýt</h3>
+  <p id="update1">Xe 01: Đang chờ GPS...</p>
+  <p id="update2">Xe 02: Đang chờ GPS...</p>
+  <div id="map"></div>
+  <button onclick="logout()">Đăng xuất</button>
 </div>
 
 <script>
@@ -47,111 +74,152 @@ const firebaseConfig = {
 };
 
 firebase.initializeApp(firebaseConfig);
+
 const auth = firebase.auth();
 const db = firebase.database();
 
-let map, busMarker, locationRef;
+let map;
+let busMarkers = {};
+let locationRefs = {};
 
-function login(){
+function login() {
   auth.signInWithEmailAndPassword(
-    document.getElementById("email").value,
+    document.getElementById("email").value.trim(),
     document.getElementById("password").value
-  ).catch(()=> {
+  ).catch(error => {
     document.getElementById("status").textContent =
-      "Đăng nhập thất bại. Kiểm tra lại tài khoản.";
+      "Đăng nhập thất bại: " + error.message;
   });
 }
 
-function logout(){auth.signOut();}
+function logout() {
+  auth.signOut();
+}
 
-function initMap(){
-  if(map) return;
+function initMap() {
+  if (map) return;
 
-  map = L.map("map").setView([10.78,106.69],14);
+  map = L.map("map").setView([10.78, 106.69], 14);
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
-    attribution:"© OpenStreetMap"
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "© OpenStreetMap"
   }).addTo(map);
 
   loadRoute();
-
-  const busIcon = L.divIcon({
-    html:"<div style='font-size:32px'>🚌</div>",
-    className:"",
-    iconSize:[40,40],
-    iconAnchor:[20,20]
-  });
-
-  busMarker = L.marker([10.78,106.69],{
-    icon:busIcon
-  }).addTo(map);
 }
 
-async function loadRoute(){
-  try{
+async function loadRoute() {
+  try {
     const response = await fetch(
       "./TUY%E1%BA%BEN%20XE%20%C3%81NH%20D%C6%AF%C6%A0NG.kmz"
     );
 
-    if(!response.ok) throw new Error("Không tìm thấy file KMZ");
+    if (!response.ok) {
+      throw new Error("Không tìm thấy file KMZ");
+    }
 
     const zip = await JSZip.loadAsync(await response.arrayBuffer());
     const kmlFile = zip.file("doc.kml");
 
-    if(!kmlFile) throw new Error("KMZ không có doc.kml");
+    if (!kmlFile) {
+      throw new Error("KMZ không có doc.kml");
+    }
 
     const kmlText = await kmlFile.async("text");
-    const xml = new DOMParser().parseFromString(kmlText,"text/xml");
+    const xml = new DOMParser().parseFromString(kmlText, "text/xml");
     const geojson = toGeoJSON.kml(xml);
 
-    const route = L.geoJSON(geojson,{
-      style:{
-        color:"#1685e8",
-        weight:5
+    const route = L.geoJSON(geojson, {
+      style: {
+        color: "#1685e8",
+        weight: 5
       }
     }).addTo(map);
 
-    if(route.getBounds().isValid()){
+    if (route.getBounds().isValid()) {
       map.fitBounds(route.getBounds());
     }
-  }catch(error){
+  } catch (error) {
     console.error(error);
-    document.getElementById("update").textContent =
-      "Chưa tải được tuyến đường. Kiểm tra file KMZ.";
+    document.getElementById("update1").textContent =
+      "Chưa tải được tuyến đường KMZ.";
   }
 }
 
-auth.onAuthStateChanged(user=>{
-  document.getElementById("login").hidden=!!user;
-  document.getElementById("content").hidden=!user;
+function createBusIcon(busName) {
+  return L.divIcon({
+    className: "",
+    html: `
+      <div class="bus-icon">🚌</div>
+      <div class="bus-label">${busName}</div>
+    `,
+    iconSize: [85, 55],
+    iconAnchor: [42, 25]
+  });
+}
 
-  if(locationRef){
-    locationRef.off();
-    locationRef=null;
-  }
+function listenToBus(busId, busName, statusId) {
+  const ref = db.ref("buses/" + busId + "/location");
+  locationRefs[busId] = ref;
 
-  if(user){
+  ref.on("value", snapshot => {
+    const d = snapshot.val();
+
+    if (
+      !d ||
+      !Number.isFinite(Number(d.latitude)) ||
+      !Number.isFinite(Number(d.longitude))
+    ) {
+      document.getElementById(statusId).textContent =
+        busName + ": Đang chờ GPS...";
+      return;
+    }
+
+    const pos = [
+      Number(d.latitude),
+      Number(d.longitude)
+    ];
+
+    if (!busMarkers[busId]) {
+      busMarkers[busId] = L.marker(pos, {
+        icon: createBusIcon(busName)
+      }).addTo(map);
+    } else {
+      busMarkers[busId].setLatLng(pos);
+    }
+
+    document.getElementById(statusId).textContent =
+      busName + ": Đã cập nhật GPS lúc " +
+      new Date(d.updatedAt).toLocaleTimeString("vi-VN");
+  }, error => {
+    document.getElementById(statusId).textContent =
+      busName + ": Không đọc được dữ liệu GPS.";
+    console.error(error);
+  });
+}
+
+function stopListening() {
+  Object.values(locationRefs).forEach(ref => ref.off());
+  locationRefs = {};
+}
+
+auth.onAuthStateChanged(user => {
+  document.getElementById("login").hidden = !!user;
+  document.getElementById("content").hidden = !user;
+
+  stopListening();
+
+  if (user) {
     initMap();
 
-    setTimeout(()=>map.invalidateSize(),300);
+    setTimeout(() => map.invalidateSize(), 300);
 
-    locationRef=db.ref("buses/bus01/location");
-
-    locationRef.on("value",snapshot=>{
-      const d=snapshot.val();
-      if(!d || !Number.isFinite(Number(d.latitude)) ||
-         !Number.isFinite(Number(d.longitude))) return;
-
-      const pos=[Number(d.latitude),Number(d.longitude)];
-
-      busMarker.setLatLng(pos);
-
-      document.getElementById("update").textContent =
-        "Cập nhật GPS: "+
-        new Date(d.updatedAt).toLocaleString("vi-VN");
-    });
+    listenToBus("bus01", "XE 01", "update1");
+    listenToBus("bus02", "XE 02", "update2");
   }
 });
 </script>
 </body>
+</html>
+y>
 </html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ánh Dương SafeBus - Phụ huynh</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+body{font-family:Arial;text-align:center;margin:20px;background:#f5f8ff}
+input,button{padding:12px;margin:6px}
+#map iframe{width:100%;height:450px;border:0}
+</style>
+</head>
+<body>
+<h2>☀️ Ánh Dương SafeBus</h2>
+<h3>Đăng nhập phụ huynh</h3>
+
+<div id="login">
+<input id="email" type="email" placeholder="Email phụ huynh"><br>
+<input id="password" type="password" placeholder="Mật khẩu"><br>
+<button onclick="login()">Đăng nhập</button>
+<p id="status"></p>
+</div>
+
+<div id="content" hidden>
+<h3>Vị trí xe buýt</h3>
+<p id="update">Đang chờ dữ liệu GPS...</p>
+<div id="map"></div>
+<button onclick="logout()">Đăng xuất</button>
+</div>
+
+<script>
+const firebaseConfig = {
+ apiKey: "AIzaSyB7YbzCoYcJ9l3jdNzkow0NG6blBxF_RQI",
+ authDomain: "anhduong-safebus-gps.firebaseapp.com",
+ databaseURL: "https://anhduong-safebus-gps-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId: "anhduong-safebus-gps"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+
+function login(){
+ const email=document.getElementById("email").value;
+ const password=document.getElementById("password").value;
+ auth.signInWithEmailAndPassword(email,password)
+ .catch(e=>document.getElementById("status").textContent="Đăng nhập thất bại. Kiểm tra email và mật khẩu.");
+}
+
+function logout(){auth.signOut();}
+
+auth.onAuthStateChanged(user=>{
+ document.getElementById("login").hidden=!!user;
+ document.getElementById("content").hidden=!user;
+
+ if(user){
+   db.ref("buses/bus01/location").on("value",snapshot=>{
+     const d=snapshot.val();
+     if(!d)return;
+     document.getElementById("update").textContent=
+       "Cập nhật lúc: "+new Date(d.updatedAt).toLocaleString("vi-VN");
+     document.getElementById("map").innerHTML=
+       '<iframe src="https://www.google.com/maps?q='+d.latitude+','+d.longitude+'&z=16&output=embed"></iframe>';
+   });
+ }
+});
+</script>
+</body>
+</html>

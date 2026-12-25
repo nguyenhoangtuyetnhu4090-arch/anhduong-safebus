@@ -23,14 +23,15 @@
     }
     h1 { text-align: center; color: #1765bd; }
     p { text-align: center; }
-    select, button {
+    input, select, button {
+      box-sizing: border-box;
       width: 100%;
       padding: 14px;
-      margin-top: 14px;
+      margin-top: 12px;
       border-radius: 10px;
       font-size: 16px;
     }
-    select { border: 1px solid #b8c9e5; }
+    input, select { border: 1px solid #b8c9e5; }
     button {
       background: #1765bd;
       color: white;
@@ -39,12 +40,14 @@
       cursor: pointer;
     }
     button:disabled { opacity: .5; }
-    #status {
+    .secondary { background: #64748b; }
+    #status, #parentStatus {
       margin-top: 18px;
       padding: 12px;
       border-radius: 10px;
       text-align: center;
       background: #edf3ff;
+      overflow-wrap: anywhere;
     }
     .record {
       border-bottom: 1px solid #e5eaf2;
@@ -52,24 +55,45 @@
       font-size: 14px;
     }
     h3 { margin-top: 26px; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
 <div class="container">
   <h1>ÁNH DƯƠNG SAFEBUS</h1>
-  <p>HỆ THỐNG ĐIỂM DANH MÔ PHỎNG RFID</p>
+  <p>HỆ THỐNG ĐIỂM DANH RFID</p>
 
-  <label for="card">Chọn mã thẻ học sinh:</label>
-  <select id="card">
-    <option value="">-- Chọn mã thẻ --</option>
-  </select>
+  <div id="loginPanel">
+    <h3>Đăng nhập phụ huynh</h3>
+    <input id="email" type="email"
+      placeholder="Email phụ huynh">
+    <input id="password" type="password"
+      placeholder="Mật khẩu">
+    <button id="loginButton">ĐĂNG NHẬP</button>
+  </div>
 
-  <button id="scan" disabled>MÔ PHỎNG QUÉT THẺ</button>
+  <div id="parentPanel" class="hidden">
+    <h3>Thông tin điểm danh của con</h3>
+    <div id="parentStatus">Đang tải...</div>
+    <h3>Lịch sử điểm danh</h3>
+    <div id="parentHistory">Đang tải...</div>
+    <button id="logoutParent" class="secondary">ĐĂNG XUẤT</button>
+  </div>
 
-  <div id="status">Đang kết nối Firebase...</div>
+  <div id="scannerPanel" class="hidden">
+    <h3>Mô phỏng quét thẻ RFID</h3>
+    <label for="card">Chọn mã thẻ học sinh:</label>
+    <select id="card">
+      <option value="">-- Chọn mã thẻ --</option>
+    </select>
 
-  <h3>Lịch sử điểm danh gần đây</h3>
-  <div id="history">Đang tải...</div>
+    <button id="scan" disabled>MÔ PHỎNG QUÉT THẺ</button>
+    <div id="status">Đang kết nối Firebase...</div>
+
+    <h3>Lịch sử điểm danh</h3>
+    <div id="history">Chọn mã thẻ để xem lịch sử.</div>
+    <button id="logoutScanner" class="secondary">ĐĂNG XUẤT</button>
+  </div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -89,10 +113,7 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.database();
 
-const cardSelect = document.getElementById("card");
-const scanButton = document.getElementById("scan");
-const statusBox = document.getElementById("status");
-const historyBox = document.getElementById("history");
+const $ = id => document.getElementById(id);
 
 const students = [];
 
@@ -100,56 +121,180 @@ for (let i = 1; i <= 60; i++) {
   const number = String(i).padStart(2, "0");
   const cardId = "RFID-" + number;
 
-  students.push({
+  const student = {
     cardId,
     studentId: "HS" + number,
     name: "Học sinh " + number,
     className: "Lớp mẫu",
     route: i % 2 === 1 ? "TUYẾN 01" : "TUYẾN 02",
     busId: i % 2 === 1 ? "bus01" : "bus02"
-  });
+  };
+
+  students.push(student);
 
   const option = document.createElement("option");
   option.value = cardId;
-  option.textContent = cardId + " - Học sinh " + number;
-  cardSelect.appendChild(option);
+  option.textContent = cardId + " - " + student.name;
+  $("card").appendChild(option);
 }
 
+let historyRef = null;
 let ready = false;
 
-auth.onAuthStateChanged(async user => {
+function stopHistory() {
+  if (historyRef) {
+    historyRef.off();
+    historyRef = null;
+  }
+}
+
+function showScanner() {
+  $("loginPanel").classList.remove("hidden");
+  $("scannerPanel").classList.remove("hidden");
+  $("parentPanel").classList.add("hidden");
+  $("status").textContent = "Đã kết nối chế độ mô phỏng RFID.";
+  $("scan").disabled = false;
+  ready = true;
+  loadScannerHistory();
+}
+
+async function showParent(user) {
+  $("loginPanel").classList.add("hidden");
+  $("scannerPanel").classList.add("hidden");
+  $("parentPanel").classList.remove("hidden");
+
+  $("parentStatus").textContent = "Đang xác định học sinh...";
+
   try {
-    if (!user) {
-      await auth.signInAnonymously();
+    const mapping = await db.ref("parentStudent/" + user.uid).once("value");
+    const studentId = mapping.val();
+
+    if (!studentId || typeof studentId !== "string") {
+      $("parentStatus").textContent =
+        "Tài khoản này chưa được liên kết với học sinh.";
+      $("parentHistory").textContent = "";
       return;
     }
 
-    ready = true;
-    scanButton.disabled = false;
-    statusBox.textContent = "Đã kết nối Firebase. Có thể mô phỏng quét thẻ.";
+    const stateSnapshot = await db.ref(
+      "attendance/states/" + studentId
+    ).once("value");
 
-    loadHistory();
+    const state = stateSnapshot.val();
+
+    $("parentStatus").textContent = state
+      ? studentId + " | " +
+        (state.status === "ON_BUS" ? "ĐANG TRÊN XE" : "ĐÃ XUỐNG XE") +
+        " | Ngày: " + (state.date || "Chưa có")
+      : studentId + " | Chưa có dữ liệu điểm danh.";
+
+    loadParentHistory(studentId);
+
   } catch (error) {
-    statusBox.textContent = "Lỗi xác thực: " + error.message;
-    console.error(error);
+    $("parentStatus").textContent =
+      "Không tải được dữ liệu: " + error.message;
   }
-});
+}
+
+function loadParentHistory(studentId) {
+  stopHistory();
+
+  $("parentHistory").textContent = "Đang tải lịch sử...";
+
+  historyRef = db.ref("attendance/records/" + studentId)
+    .orderByChild("timestamp")
+    .limitToLast(20);
+
+  historyRef.on("value", snapshot => {
+    $("parentHistory").innerHTML = "";
+
+    const records = [];
+    snapshot.forEach(child => records.push(child.val()));
+
+    records.reverse().forEach(record => {
+      const div = document.createElement("div");
+      div.className = "record";
+
+      const date = record.timestamp
+        ? new Date(record.timestamp).toLocaleString("vi-VN")
+        : "Đang cập nhật thời gian";
+
+      div.textContent =
+        (record.action || "Điểm danh") + " | " + date;
+
+      $("parentHistory").appendChild(div);
+    });
+
+    if (!records.length) {
+      $("parentHistory").textContent =
+        "Chưa có lịch sử điểm danh.";
+    }
+  }, error => {
+    $("parentHistory").textContent =
+      "Không tải được lịch sử: " + error.message;
+  });
+}
+
+function loadScannerHistory() {
+  const cardId = $("card").value;
+  const student = students.find(s => s.cardId === cardId);
+
+  stopHistory();
+
+  if (!student) {
+    $("history").textContent = "Chọn mã thẻ để xem lịch sử.";
+    return;
+  }
+
+  historyRef = db.ref(
+    "attendance/records/" + student.studentId
+  ).orderByChild("timestamp").limitToLast(20);
+
+  historyRef.on("value", snapshot => {
+    $("history").innerHTML = "";
+
+    const records = [];
+    snapshot.forEach(child => records.push(child.val()));
+
+    records.reverse().forEach(record => {
+      const div = document.createElement("div");
+      div.className = "record";
+
+      const date = record.timestamp
+        ? new Date(record.timestamp).toLocaleString("vi-VN")
+        : "Đang cập nhật thời gian";
+
+      div.textContent =
+        record.studentName + " | " +
+        record.action + " | " + date;
+
+      $("history").appendChild(div);
+    });
+
+    if (!records.length) {
+      $("history").textContent =
+        "Chưa có lịch sử điểm danh.";
+    }
+  }, error => {
+    $("history").textContent =
+      "Không tải được lịch sử: " + error.message;
+  });
+}
 
 async function scanCard() {
   if (!ready) return;
 
-  const cardId = cardSelect.value;
+  const student = students.find(
+    s => s.cardId === $("card").value
+  );
 
-  if (!cardId) {
-    statusBox.textContent = "Vui lòng chọn mã thẻ!";
+  if (!student) {
+    $("status").textContent = "Vui lòng chọn mã thẻ!";
     return;
   }
 
-  const student = students.find(s => s.cardId === cardId);
-  if (!student) return;
-
-  scanButton.disabled = true;
-  statusBox.textContent = "Đang lưu dữ liệu...";
+  $("scan").disabled = true;
+  $("status").textContent = "Đang lưu dữ liệu...";
 
   try {
     const today = new Date().toLocaleDateString("en-CA", {
@@ -181,6 +326,7 @@ async function scanCard() {
     }
 
     const status = result.snapshot.val().status;
+
     const event = {
       cardId: student.cardId,
       studentId: student.studentId,
@@ -193,54 +339,75 @@ async function scanCard() {
       timestamp: firebase.database.ServerValue.TIMESTAMP
     };
 
-    await db.ref("attendance/records").push(event);
+    await db.ref(
+      "attendance/records/" + student.studentId
+    ).push(event);
 
-    statusBox.textContent =
+    $("status").textContent =
       "Thành công! " + student.name + " - " + event.action;
 
   } catch (error) {
     console.error(error);
-    statusBox.textContent = "Lỗi lưu dữ liệu: " + error.message;
+    $("status").textContent =
+      "Lỗi lưu dữ liệu: " + error.message;
   } finally {
-    scanButton.disabled = false;
+    $("scan").disabled = false;
   }
 }
 
-function loadHistory() {
-  db.ref("attendance/records")
-    .limitToLast(20)
-    .on("value", snapshot => {
-      historyBox.innerHTML = "";
+$("loginButton").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+  const password = $("password").value;
 
-      const records = [];
-      snapshot.forEach(child => {
-        records.push(child.val());
-      });
+  if (!email || !password) {
+    alert("Vui lòng nhập email và mật khẩu.");
+    return;
+  }
 
-      records.reverse().forEach(record => {
-        const div = document.createElement("div");
-        div.className = "record";
+  try {
+    await auth.signInWithEmailAndPassword(email, password);
+  } catch (error) {
+    alert("Đăng nhập thất bại: " + error.message);
+  }
+});
 
-        const date = record.timestamp
-          ? new Date(record.timestamp).toLocaleString("vi-VN")
-          : "Đang cập nhật thời gian";
+$("logoutParent").addEventListener("click", async () => {
+  stopHistory();
+  await auth.signOut();
+  await auth.signInAnonymously();
+});
 
-        div.textContent =
-          record.studentName + " | " +
-          record.action + " | " + date;
+$("logoutScanner").addEventListener("click", async () => {
+  stopHistory();
+  ready = false;
+  $("scan").disabled = true;
+  await auth.signOut();
+  $("loginPanel").classList.remove("hidden");
+  $("scannerPanel").classList.add("hidden");
+  $("parentPanel").classList.add("hidden");
+});
 
-        historyBox.appendChild(div);
-      });
+$("card").addEventListener("change", loadScannerHistory);
+$("scan").addEventListener("click", scanCard);
 
-      if (!records.length) {
-        historyBox.textContent = "Chưa có dữ liệu điểm danh.";
-      }
-    }, error => {
-      historyBox.textContent = "Không tải được lịch sử: " + error.message;
-    });
-}
+auth.onAuthStateChanged(user => {
+  stopHistory();
+  ready = false;
 
-scanButton.addEventListener("click", scanCard);
+  if (!user) return;
+
+  if (user.isAnonymous) {
+    showScanner();
+  } else {
+    showParent(user);
+  }
+});
+
+auth.signInAnonymously().catch(error => {
+  $("status").textContent =
+    "Lỗi kết nối: " + error.message;
+});
 </script>
 </body>
 </html>
+

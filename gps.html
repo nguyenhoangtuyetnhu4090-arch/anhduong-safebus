@@ -1,0 +1,205 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ánh Dương SafeBus - Tài xế</title>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #f2f7ff;
+  text-align: center;
+  padding: 20px;
+}
+.container {
+  max-width: 420px;
+  margin: auto;
+  background: white;
+  padding: 24px;
+  border-radius: 18px;
+  box-shadow: 0 4px 15px #0002;
+}
+h1 { color: #1769aa; }
+input, button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px;
+  margin: 8px 0;
+  border-radius: 10px;
+  font-size: 16px;
+}
+input { border: 1px solid #ccc; }
+button {
+  border: none;
+  background: #1769aa;
+  color: white;
+  font-weight: bold;
+}
+.gps {
+  background: #159447;
+  font-size: 19px;
+  padding: 18px;
+}
+.stop { background: #d94343; }
+#status { font-weight: bold; color: #1769aa; }
+#location {
+  background: #eef5ff;
+  padding: 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+  <h1>☀️ Ánh Dương SafeBus</h1>
+  <h2>Trang tài xế</h2>
+
+  <input id="email" type="email" placeholder="Email tài xế">
+  <input id="password" type="password" placeholder="Mật khẩu">
+
+  <button onclick="login()">ĐĂNG NHẬP</button>
+  <button onclick="logout()">ĐĂNG XUẤT</button>
+
+  <hr>
+
+  <p id="status">Chưa đăng nhập</p>
+
+  <button class="gps" id="startButton" onclick="startGPS()">
+    📍 BẬT ĐỊNH VỊ
+  </button>
+
+  <button class="stop" onclick="stopGPS()">DỪNG GPS</button>
+
+  <p id="location">Chưa có tọa độ</p>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyB7YbzCoYcJ9l3jdNzkow0NG6blBxF_RQI",
+  authDomain: "anhduong-safebus-gps.firebaseapp.com",
+  databaseURL: "https://anhduong-safebus-gps-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "anhduong-safebus-gps"
+};
+
+if (!firebase.apps.length) {
+  firebase.initializeApp(firebaseConfig);
+}
+
+const auth = firebase.auth();
+const db = firebase.database();
+
+let watchId = null;
+let lastWrite = Promise.resolve();
+
+function setStatus(message) {
+  document.getElementById("status").textContent = message;
+}
+
+function login() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+
+  auth.signInWithEmailAndPassword(email, password)
+    .then(() => {
+      setStatus("Đăng nhập thành công. Hãy bật định vị!");
+    })
+    .catch(error => {
+      setStatus("Lỗi đăng nhập: " + error.message);
+    });
+}
+
+function logout() {
+  stopGPS();
+  auth.signOut()
+    .then(() => setStatus("Đã đăng xuất"))
+    .catch(error => setStatus("Lỗi đăng xuất: " + error.message));
+}
+
+function startGPS() {
+  if (!auth.currentUser) {
+    alert("Bạn cần đăng nhập trước!");
+    return;
+  }
+
+  if (!navigator.geolocation) {
+    setStatus("Trình duyệt không hỗ trợ GPS.");
+    return;
+  }
+
+  if (!window.isSecureContext) {
+    setStatus("Cần mở trang bằng HTTPS để sử dụng GPS.");
+    return;
+  }
+
+  if (watchId !== null) return;
+
+  setStatus("Đang chờ tín hiệu GPS...");
+  document.getElementById("startButton").disabled = true;
+
+  watchId = navigator.geolocation.watchPosition(
+    position => {
+      const data = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        updatedAt: Date.now()
+      };
+
+      document.getElementById("location").textContent =
+        "Vĩ độ: " + data.latitude.toFixed(6) +
+        " | Kinh độ: " + data.longitude.toFixed(6);
+
+      lastWrite = lastWrite
+        .then(() => db.ref("buses/bus01/location").set(data));
+
+      lastWrite.then(() => {
+        setStatus("🟢 GPS đang hoạt động - Đã gửi vị trí");
+      }).catch(error => {
+        setStatus("Lỗi gửi Firebase: " + error.message);
+      });
+    },
+    error => {
+      const messages = {
+        1: "Chưa được cấp quyền vị trí.",
+        2: "Không xác định được vị trí.",
+        3: "Hết thời gian chờ GPS."
+      };
+      setStatus(messages[error.code] || "Không lấy được GPS.");
+      document.getElementById("startButton").disabled = false;
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 20000
+    }
+  );
+}
+
+function stopGPS() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+
+  document.getElementById("startButton").disabled = false;
+  setStatus("GPS đã dừng.");
+}
+
+auth.onAuthStateChanged(user => {
+  if (user) {
+    setStatus("Đã đăng nhập. Sẵn sàng bật GPS!");
+  } else {
+    stopGPS();
+    setStatus("Chưa đăng nhập");
+  }
+});
+</script>
+</body>
+</html>

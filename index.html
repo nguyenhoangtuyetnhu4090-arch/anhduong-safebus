@@ -2,70 +2,155 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ánh Dương SafeBus - Phụ huynh</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ánh Dương SafeBus</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+
 <style>
-body{font-family:Arial;text-align:center;margin:20px;background:#f5f8ff}
+body{font-family:Arial;margin:15px;background:#f5f8ff;text-align:center}
 input,button{padding:12px;margin:6px}
-#map iframe{width:100%;height:450px;border:0}
+#map{height:480px;width:100%;border-radius:12px}
 </style>
 </head>
+
 <body>
 <h2>☀️ Ánh Dương SafeBus</h2>
-<h3>Đăng nhập phụ huynh</h3>
-
 <div id="login">
-<input id="email" type="email" placeholder="Email phụ huynh"><br>
+<input id="email" placeholder="Email phụ huynh"><br>
 <input id="password" type="password" placeholder="Mật khẩu"><br>
 <button onclick="login()">Đăng nhập</button>
 <p id="status"></p>
 </div>
 
 <div id="content" hidden>
-<h3>Vị trí xe buýt</h3>
-<p id="update">Đang chờ dữ liệu GPS...</p>
+<h3>🚌 Vị trí xe buýt</h3>
+<p id="update">Đang chờ GPS...</p>
 <div id="map"></div>
 <button onclick="logout()">Đăng xuất</button>
 </div>
 
 <script>
 const firebaseConfig = {
- apiKey: "AIzaSyB7YbzCoYcJ9l3jdNzkow0NG6blBxF_RQI",
- authDomain: "anhduong-safebus-gps.firebaseapp.com",
- databaseURL: "https://anhduong-safebus-gps-default-rtdb.asia-southeast1.firebasedatabase.app",
- projectId: "anhduong-safebus-gps"
+  apiKey: "DAN_API_KEY_FIREBASE_CUA_BAN",
+  authDomain: "anhduong-safebus-gps.firebaseapp.com",
+  databaseURL: "https://anhduong-safebus-gps-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "anhduong-safebus-gps"
 };
 
 firebase.initializeApp(firebaseConfig);
-const auth=firebase.auth();
-const db=firebase.database();
+const auth = firebase.auth();
+const db = firebase.database();
+
+let map, busMarker, locationRef;
 
 function login(){
- const email=document.getElementById("email").value;
- const password=document.getElementById("password").value;
- auth.signInWithEmailAndPassword(email,password)
- .catch(e=>document.getElementById("status").textContent="Đăng nhập thất bại. Kiểm tra email và mật khẩu.");
+  auth.signInWithEmailAndPassword(
+    document.getElementById("email").value,
+    document.getElementById("password").value
+  ).catch(()=> {
+    document.getElementById("status").textContent =
+      "Đăng nhập thất bại. Kiểm tra lại tài khoản.";
+  });
 }
 
 function logout(){auth.signOut();}
 
-auth.onAuthStateChanged(user=>{
- document.getElementById("login").hidden=!!user;
- document.getElementById("content").hidden=!user;
+function initMap(){
+  if(map) return;
 
- if(user){
-   db.ref("buses/bus01/location").on("value",snapshot=>{
-     const d=snapshot.val();
-     if(!d)return;
-     document.getElementById("update").textContent=
-       "Cập nhật lúc: "+new Date(d.updatedAt).toLocaleString("vi-VN");
-     document.getElementById("map").innerHTML=
-       '<iframe src="https://www.google.com/maps?q='+d.latitude+','+d.longitude+'&z=16&output=embed"></iframe>';
-   });
- }
+  map = L.map("map").setView([10.78,106.69],14);
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    attribution:"© OpenStreetMap"
+  }).addTo(map);
+
+  loadRoute();
+
+  const busIcon = L.divIcon({
+    html:"<div style='font-size:32px'>🚌</div>",
+    className:"",
+    iconSize:[40,40],
+    iconAnchor:[20,20]
+  });
+
+  busMarker = L.marker([10.78,106.69],{
+    icon:busIcon
+  }).addTo(map);
+}
+
+async function loadRoute(){
+  try{
+    const response = await fetch(
+      "./TUY%E1%BA%BEN%20XE%20%C3%81NH%20D%C6%AF%C6%A0NG.kmz"
+    );
+
+    if(!response.ok) throw new Error("Không tìm thấy file KMZ");
+
+    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    const kmlFile = zip.file("doc.kml");
+
+    if(!kmlFile) throw new Error("KMZ không có doc.kml");
+
+    const kmlText = await kmlFile.async("text");
+    const xml = new DOMParser().parseFromString(kmlText,"text/xml");
+    const geojson = toGeoJSON.kml(xml);
+
+    const route = L.geoJSON(geojson,{
+      style:{
+        color:"#1685e8",
+        weight:5
+      }
+    }).addTo(map);
+
+    if(route.getBounds().isValid()){
+      map.fitBounds(route.getBounds());
+    }
+  }catch(error){
+    console.error(error);
+    document.getElementById("update").textContent =
+      "Chưa tải được tuyến đường. Kiểm tra file KMZ.";
+  }
+}
+
+auth.onAuthStateChanged(user=>{
+  document.getElementById("login").hidden=!!user;
+  document.getElementById("content").hidden=!user;
+
+  if(locationRef){
+    locationRef.off();
+    locationRef=null;
+  }
+
+  if(user){
+    initMap();
+
+    setTimeout(()=>map.invalidateSize(),300);
+
+    locationRef=db.ref("buses/bus01/location");
+
+    locationRef.on("value",snapshot=>{
+      const d=snapshot.val();
+      if(!d || !Number.isFinite(Number(d.latitude)) ||
+         !Number.isFinite(Number(d.longitude))) return;
+
+      const pos=[Number(d.latitude),Number(d.longitude)];
+
+      busMarker.setLatLng(pos);
+
+      document.getElementById("update").textContent =
+        "Cập nhật GPS: "+
+        new Date(d.updatedAt).toLocaleString("vi-VN");
+    });
+  }
 });
 </script>
 </body>

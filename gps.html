@@ -1,146 +1,61 @@
-
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ánh Dương SafeBus - Tài xế</title>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<style>
-body{font-family:Arial;background:#f3f7ff;text-align:center;padding:20px}
-.box{background:white;padding:22px;border-radius:15px;max-width:420px;margin:auto}
-input,select,button{width:95%;padding:13px;margin:9px 0;box-sizing:border-box}
-button{background:#1685e8;color:white;border:0;border-radius:8px;font-weight:bold}
-#stop{background:#d9534f}
-</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xe đưa đón TH Ánh Dương</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="box">
-<h2>☀️ Ánh Dương SafeBus</h2>
-<h3>Trang tài xế</h3>
-
-<div id="login">
-<input id="email" type="email" placeholder="Email tài xế">
-<input id="password" type="password" placeholder="Mật khẩu">
-<button onclick="login()">ĐĂNG NHẬP</button>
-<p id="status"></p>
-</div>
-
-<div id="driver" hidden>
-<p id="welcome"></p>
-<label>Chọn xe:</label>
-<select id="bus">
-<option value="bus01">XE 01</option>
-<option value="bus02">XE 02</option>
-</select>
-<button onclick="startGPS()">BẬT ĐỊNH VỊ</button>
-<button id="stop" onclick="stopGPS()">DỪNG ĐỊNH VỊ</button>
-<p id="gpsStatus">Chưa bật GPS</p>
-<button onclick="logout()">ĐĂNG XUẤT</button>
-</div>
-</div>
-
-<script>
-const firebaseConfig = {
-  apiKey: "AIzaSyB7YbzCoYcJ9l3jdNzkow0NG6blBxF_RQI",
-  authDomain: "anhduong-safebus-gps.firebaseapp.com",
-  databaseURL: "https://anhduong-safebus-gps-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "anhduong-safebus-gps"
+<header><h1>Xe đưa đón TH Ánh Dương</h1><p id="status">Phụ huynh đăng nhập để xem vị trí xe.</p><button id="out" hidden>Đăng xuất</button></header>
+<form id="login">
+  <input id="email" type="email" placeholder="Email phụ huynh" required>
+  <input id="pass" type="password" placeholder="Mật khẩu" required>
+  <button>Đăng nhập</button>
+</form>
+<div id="map" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { firebaseConfig } from "./firebase-config.js";
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app), auth = getAuth(app);
+const $ = id => document.getElementById(id);
+const form = $("login"), status = $("status"), out = $("out");
+form.onsubmit = async e => {
+  e.preventDefault();
+  try { await signInWithEmailAndPassword(auth, $("email").value, $("pass").value); }
+  catch { status.textContent = "Sai email hoặc mật khẩu."; }
 };
+out.onclick = async () => { await signOut(auth); location.reload(); };
 
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.database();
-
-let watchId = null;
-
-function login(){
-  auth.signInWithEmailAndPassword(
-    document.getElementById("email").value.trim(),
-    document.getElementById("password").value
-  ).catch(error=>{
-    document.getElementById("status").textContent =
-      "Đăng nhập thất bại. Kiểm tra tài khoản.";
-  });
-}
-
-function logout(){
-  stopGPS();
-  auth.signOut();
-}
-
-auth.onAuthStateChanged(user=>{
-  document.getElementById("login").hidden=!!user;
-  document.getElementById("driver").hidden=!user;
-  if(user){
-    document.getElementById("welcome").textContent =
-      "Đã đăng nhập: " + user.email;
-  }else{
-    document.getElementById("gpsStatus").textContent="Chưa bật GPS";
-  }
-});
-
-function startGPS(){
-  if(!auth.currentUser){
-    alert("Vui lòng đăng nhập trước.");
-    return;
-  }
-
-  if(!navigator.geolocation){
-    alert("Thiết bị không hỗ trợ GPS.");
-    return;
-  }
-
-  if(watchId !== null) return;
-
-  const busId=document.getElementById("bus").value;
-
-  document.getElementById("gpsStatus").textContent =
-    "Đang tìm vị trí...";
-
-  watchId=navigator.geolocation.watchPosition(
-    position=>{
-      const data={
-        latitude:position.coords.latitude,
-        longitude:position.coords.longitude,
-        updatedAt:Date.now()
-      };
-
-      db.ref("buses/"+busId+"/location").set(data)
-      .then(()=>{
-        document.getElementById("gpsStatus").textContent =
-          "Đang gửi vị trí " + busId.toUpperCase() +
-          " - " + new Date().toLocaleTimeString("vi-VN");
-      })
-      .catch(()=>{
-        document.getElementById("gpsStatus").textContent =
-          "Không gửi được GPS. Kiểm tra quyền Firebase.";
-      });
-    },
-    error=>{
-      document.getElementById("gpsStatus").textContent =
-        "Không lấy được vị trí. Hãy kiểm tra quyền GPS.";
-      stopGPS();
-    },
-    {enableHighAccuracy:true,maximumAge:5000,timeout:15000}
-  );
-}
-
-function stopGPS(){
-  if(watchId !== null){
-    navigator.geolocation.clearWatch(watchId);
-    watchId=null;
-  }
-  document.getElementById("gpsStatus").textContent =
-    "Đã dừng định vị.";
-}
-</script>
-</body>
-</html>
-
+let started = false;
+let started = false;
+onAuthStateChanged(auth, async user => {
+  if (!user || started) return;
+  started = true;
+  form.hidden = true; out.hidden = false;
+  let id;
+  try { id = (await get(ref(db, "phuhuynh/" + user.uid))).val(); } catch {}
+  if (!id) { status.textContent = "Tài khoản này chưa được gán xe."; return; }
+  const name = id === "xe01" ? "Xe 1" : "Xe 2";
+  $("map").hidden = false;
+  const map = L.map("map").setView([10.7769, 106.7009], 13);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  status.textContent = name + ": đang chờ vị trí…";
+  let marker;
+  onValue(ref(db, "xe/" + id), snap => {
+    const v = snap.val();
+    if (!v) return;
+    if (!marker) marker = L.circleMarker([v.lat, v.lng], { radius: 11, color: "#fff", fillColor: "#d62828", fillOpacity: 1 })
+      .bindTooltip("🚌 " + name, { permanent: true, direction: "top" }).addTo(map);
+    marker.setLatLng([v.lat, v.lng]);
+    map.setView([v.lat, v.lng], 15);
+    status.textContent = name + " cập nhật lúc " + new Date(v.time).toLocaleTimeString("vi-VN");
+  }, () => status.textContent = "Không đọc được vị trí xe. Hãy kiểm tra Rules.");
 });
 </script>
 </body>

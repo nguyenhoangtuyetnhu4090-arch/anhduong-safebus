@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tài xế - gửi vị trí xe</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Trang dành cho tài xế</h1><p id="status">Đăng nhập để gửi vị trí.</p><button id="out" hidden>Đăng xuất</button></header>
+<form id="login">
+  <input id="email" type="email" placeholder="Email tài xế" required>
+  <input id="pass" type="password" placeholder="Mật khẩu" required>
+  <button>Đăng nhập và bắt đầu chuyến</button>
+</form>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { firebaseConfig } from "./firebase-config.js";
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app), auth = getAuth(app);
+const $ = id => document.getElementById(id);
+const form = $("login"), status = $("status"), out = $("out");
+form.onsubmit = async e => {
+  e.preventDefault();
+  try { await signInWithEmailAndPassword(auth, $("email").value, $("pass").value); }
+  catch { status.textContent = "Sai email hoặc mật khẩu."; }
+};
+out.onclick = async () => { await signOut(auth); location.reload(); };
+
+let watch;
+onAuthStateChanged(auth, async user => {
+  if (!user || watch !== undefined) return;
+  form.hidden = true; out.hidden = false;
+  let bus;
+  try { bus = (await get(ref(db, "taixe/" + user.uid))).val(); } catch {}
+  if (!bus) { status.textContent = "Tài khoản này chưa được gán xe."; return; }
+  status.textContent = "Đang lấy vị trí GPS của " + bus + "…";
+  const awake = () => navigator.wakeLock?.request("screen").catch(() => {});
+  awake();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) awake(); });
+  watch = navigator.geolocation.watchPosition(async p => {
+    try {
+      await set(ref(db, "xe/" + bus), { lat: p.coords.latitude, lng: p.coords.longitude, time: Date.now() });
+      status.textContent = "Đang gửi vị trí " + bus + ". Giữ màn hình luôn bật.";
+    } catch { status.textContent = "Không gửi được. Hãy kiểm tra Rules."; }
+  }, () => status.textContent = "Hãy cho phép trình duyệt dùng vị trí.", { enableHighAccuracy: true });
+});
+</script>
+</body>
+</html>

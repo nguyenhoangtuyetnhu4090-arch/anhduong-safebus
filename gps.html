@@ -21,6 +21,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getDatabase, ref, onValue, get, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { tuyen } from "./tuyen.js";
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app), auth = getAuth(app);
 const $ = id => document.getElementById(id);
@@ -45,14 +46,22 @@ onAuthStateChanged(auth, async user => {
   const map = L.map("map").setView([10.7769, 106.7009], 13);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
   status.textContent = name + ": đang chờ vị trí…";
+  const route = tuyen[id];
+  if (route) {
+    const line = L.polyline(route.line, { color: "#1d4ed8", weight: 5 }).addTo(map);
+    route.stops.forEach(p => L.circleMarker(p.at, { radius: 7, color: "#1d4ed8", fillColor: "#fff", fillOpacity: 1 })
+      .bindTooltip(p.name).addTo(map));
+    map.fitBounds(line.getBounds(), { padding: [30, 30] });
+  }
+  const icon = L.divIcon({ className: "", iconSize: [40, 40], iconAnchor: [20, 20],
+    html: '<div style="font-size:34px;line-height:40px;text-align:center">🚌</div>' });
   let marker;
   onValue(ref(db, "xe/" + id), snap => {
     const v = snap.val();
     if (!v) return;
-    if (!marker) marker = L.circleMarker([v.lat, v.lng], { radius: 11, color: "#fff", fillColor: "#d62828", fillOpacity: 1 })
-      .bindTooltip("🚌 " + name, { permanent: true, direction: "top" }).addTo(map);
+    if (!marker) marker = L.marker([v.lat, v.lng], { icon, zIndexOffset: 1000 }).bindTooltip(name, { direction: "top" }).addTo(map);
     marker.setLatLng([v.lat, v.lng]);
-    map.setView([v.lat, v.lng], 15);
+    map.panTo([v.lat, v.lng]);
     status.textContent = name + " cập nhật lúc " + new Date(v.time).toLocaleTimeString("vi-VN");
   }, () => status.textContent = "Không đọc được vị trí xe. Hãy kiểm tra Rules.");
 });

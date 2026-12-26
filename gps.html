@@ -33,7 +33,6 @@ form.onsubmit = async e => {
 out.onclick = async () => { await signOut(auth); location.reload(); };
 
 let started = false;
-let started = false;
 onAuthStateChanged(auth, async user => {
   if (!user || started) return;
   started = true;

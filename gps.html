@@ -45,7 +45,7 @@ form.onsubmit = async e => {
 };
 out.onclick = async () => { await signOut(auth); location.reload(); };
 
-const LINK_XIN_NGHI = ""; // dán link biểu mẫu xin nghỉ vào giữa hai dấu ngoặc kép
+const LINK_XIN_NGHI = "https://docs.google.com/forms/d/e/1FAIpQLSc6C5nCbpLYTKc2BSOXGLp9NhCkIKmblx3yykximEhyfEHIVA/viewform";
 if (LINK_XIN_NGHI) $("nghi").href = LINK_XIN_NGHI;
 else $("nghi").onclick = () => alert("Nhà trường chưa gắn biểu mẫu xin nghỉ.");
 

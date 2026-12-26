@@ -6,6 +6,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css?v=2">
+<style>
+html,body{height:auto;min-height:100%}
+#map{flex:none;height:55vh}
+.the{width:min(960px,100%);background:#fff;border:3px solid #14213d;border-radius:20px;padding:16px}
+.the h2{margin:0 0 8px;font-size:18px}.the li{margin:6px 0}
+.the a{display:inline-block;margin-top:8px;padding:10px 18px;background:#14213d;color:#fff;border-radius:12px;text-decoration:none}
+</style>
 </head>
 <body>
 <header><h1>Xe đưa đón TH Ánh Dương</h1><p id="status">Phụ huynh đăng nhập để xem vị trí xe.</p><button id="out" hidden>Đăng xuất</button></header>
@@ -15,6 +22,11 @@
   <button>Đăng nhập</button>
 </form>
 <div id="map" hidden></div>
+<section class="the" id="con" hidden>
+  <h2>Giờ lên, xuống xe của con</h2>
+  <ul id="ds"><li>Chưa có lượt điểm danh.</li></ul>
+  <a id="nghi" target="_blank" rel="noopener">Xin nghỉ đi xe</a>
+</section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -33,10 +45,31 @@ form.onsubmit = async e => {
 };
 out.onclick = async () => { await signOut(auth); location.reload(); };
 
+const LINK_XIN_NGHI = ""; // dán link biểu mẫu xin nghỉ vào giữa hai dấu ngoặc kép
+if (LINK_XIN_NGHI) $("nghi").href = LINK_XIN_NGHI;
+else $("nghi").onclick = () => alert("Nhà trường chưa gắn biểu mẫu xin nghỉ.");
+
+async function diemDanh(uid) {
+  let hs;
+  try { hs = (await get(ref(db, "con/" + uid))).val(); } catch {}
+  if (!hs) return;
+  $("con").hidden = false;
+  onValue(ref(db, "diemdanh/" + hs), snap => {
+    const list = Object.values(snap.val() || {}).sort((a, b) => b.time - a.time).slice(0, 20);
+    if (!list.length) return;
+    $("ds").replaceChildren(...list.map(v => {
+      const li = document.createElement("li");
+      li.textContent = (v.loai === "len" ? "⬆️ Lên xe: " : "⬇️ Xuống xe: ") + new Date(v.time).toLocaleString("vi-VN");
+      return li;
+    }));
+  });
+}
+
 let started = false;
 onAuthStateChanged(auth, async user => {
   if (!user || started) return;
   started = true;
+  diemDanh(user.uid);
   form.hidden = true; out.hidden = false;
   let id;
   try { id = (await get(ref(db, "phuhuynh/" + user.uid))).val(); } catch {}

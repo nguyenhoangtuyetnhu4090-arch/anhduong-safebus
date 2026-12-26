@@ -52,8 +52,10 @@ else $("nghi").onclick = () => alert("Nhà trường chưa gắn biểu mẫu xi
 async function diemDanh(uid) {
   let hs;
   try { hs = (await get(ref(db, "con/" + uid))).val(); } catch {}
-  if (!hs) return;
-  $("con").hidden = false;
+  if (!hs) {
+    $("ds").innerHTML = "<li>Chưa tìm thấy thông tin học sinh được gán cho tài khoản này.</li>";
+    return;
+  }
   onValue(ref(db, "diemdanh/" + hs), snap => {
     const list = Object.values(snap.val() || {}).sort((a, b) => b.time - a.time).slice(0, 20);
     if (!list.length) return;
@@ -69,6 +71,8 @@ let started = false;
 onAuthStateChanged(auth, async user => {
   if (!user || started) return;
   started = true;
+  // Hiện khu vực phụ huynh ngay sau khi đăng nhập, kể cả khi chưa có dữ liệu điểm danh.
+  $("con").hidden = false;
   diemDanh(user.uid);
   form.hidden = true; out.hidden = false;
   let id;
